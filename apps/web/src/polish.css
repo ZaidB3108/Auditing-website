@@ -64,6 +64,21 @@ nav button:hover { background: #e5ede1; }
 .choice input { accent-color: currentColor; margin: 0; }
 .choice:has(input:disabled) { cursor: not-allowed; opacity: .55; }
 .comment textarea { min-height: 78px; }
+.section-score-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.section-score-heading .section-copy { flex: 1; min-width: 0; }
+.section-score { display: grid; gap: 6px; flex: 0 0 112px; color: #435246; font-size: 12px; font-weight: 750; }
+.section-score input { width: 112px; min-height: 44px; padding: 10px 12px; border: 1px solid #8b9e87; border-radius: 8px; background: #fafcf8; color: #173d2d; font: inherit; font-size: 16px; }
+.section-score input:focus-visible { outline: 2px solid #386033; outline-offset: 2px; }
+.section-score input:user-invalid { border-color: #a63f35; }
+.saved-section-score { flex-shrink: 0; white-space: nowrap; }
+.audit-overall { padding: 24px 0; }
+.audit-score-summary { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 20px; background: #eef4e7; border: 1px solid #cbdabf; border-radius: 10px; color: #173d2d; }
+.audit-score-summary > div { display: grid; gap: 6px; }
+.audit-score-summary span { color: #5f6d63; font-size: 13px; line-height: 1.5; }
+.audit-score-summary output { flex-shrink: 0; font-size: 26px; font-weight: 800; white-space: nowrap; }
+.panel > .audit-score-summary { margin-top: 20px; }
+.audit-card .overall-comment { margin-top: 20px; padding-top: 0; border: 0; font-size: 13px; color: #435246; font-weight: 700; }
+.audit-card .overall-comment textarea { width: 100%; resize: vertical; padding: 10px; border: 1px solid #ccd7ca; border-radius: 8px; background: #fff; color: #26352c; font: inherit; font-weight: 400; }
 .overall-comment { display: grid; gap: 8px; margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--line); }
 .overall-comment textarea { min-height: 110px; }
 .password-reset fieldset { display: grid; gap: 14px; max-width: 620px; }
@@ -91,6 +106,12 @@ footer { padding: 24px 0 4px; }
 .audit-review { margin: 20px 0; }
 
 @media (max-width: 620px) {
+  .section-score-heading { align-items: flex-start; gap: 12px; }
+  .section-score { flex-basis: 88px; }
+  .section-score input { width: 88px; }
+  .saved-section-score { white-space: normal; text-align: right; }
+  .audit-score-summary { padding: 14px; gap: 12px; flex-wrap: wrap; }
+  .audit-score-summary output { font-size: 24px; }
   .audit-heading { flex-direction: column; align-items: stretch; gap: 16px; }
   .archive-navigation { width: 100%; }
   .archive-navigation .back { width: 100%; }

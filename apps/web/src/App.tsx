@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { summarizeAuditScores } from "./audit-score";
 import "./audit-date.css";
 import "./polish.css";
 
@@ -18,10 +19,10 @@ type Auditor = { id: string; displayName: string; email: string; isGodAdmin: boo
 const canAssignLocations = (auditor: Auditor) => ["zaid.basri@compass-usa.com", "charles.weaver@compass-usa.com"].includes(auditor.email.toLowerCase());
 type Binder = { id: string; binderName: string; canAudit: boolean };
 type Location = { id: string; areaName: string; locationName: string; ownerAuditorId: string | null; ownerName: string; binders: Binder[] };
-type Section = { id: string; title: string; detail?: string };
-type AuditResponse = { results: Result[]; comment: string };
+type Section = { id: string; title: string; detail?: string; commentOnly?: boolean };
+type AuditResponse = { results: Result[]; comment: string; score: string };
 type AuditSummary = { id: string; auditDate: string; areaName: string; locationName: string; binderName: string; auditorName: string; exceptionCount: number };
-type AuditDetail = AuditSummary & { overallComment: string | null; reviewedAt: string | null; responses: Array<{ sectionId: string; results: Result[]; comment: string }> };
+type AuditDetail = AuditSummary & { overallComment: string | null; reviewedAt: string | null; responses: Array<{ sectionId: string; results: Result[]; comment: string; score: number | null }> };
 type Transfer = { id: string; note?: string; status?: string; createdAt: string; areaName: string; locationName: string; senderName?: string; recipientName?: string };
 type TransferRequest = Transfer & { recipientId: string };
 type ScheduledAudit = { id: string; auditDate: string; status: string; areaName: string; locationName: string; binderName: string };
@@ -32,9 +33,9 @@ type Dashboard = { isGodAdmin: boolean; ownedLocations: Array<{ id: string; area
 const sections: Section[] = [
   { id: "safety", title: "Safety Topic and Sign-off" }, { id: "opening", title: "Opening Checklist" }, { id: "mid", title: "Mid Checklist" }, { id: "closing", title: "Closing Checklist" },
   { id: "cooler", title: "Cooler Temp Logs" }, { id: "two-hour", title: "2 hour food temp logs" }, { id: "protein", title: "Protein Temp Logs Maintained with MGR Sign-off" },
-  { id: "test", title: "Checklist Test Item(s)", detail: "Use the section comment to record the test item." }
+  { id: "test", title: "Checklist Test Item(s)", detail: "Use the section comment to record the test item.", commentOnly: true }
 ];
-const blankResponses = () => Object.fromEntries(sections.map((section) => [section.id, { results: ["current", "past"] as Result[], comment: "" }]));
+const blankResponses = () => Object.fromEntries(sections.map((section) => [section.id, { results: (section.commentOnly ? [] : ["current", "past"]) as Result[], comment: "", score: "" }]));
 
 async function request<T>(path: string, token?: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${apiUrl}${path}`, { ...options, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(options?.headers ?? {}) } });
@@ -164,7 +165,26 @@ function ProfileView({ dashboard, token, auditor, auditors, onUpdate }: { dashbo
   </section>;
 }
 
-function AuditReviewContents({ audit, onClose }: { audit: AuditDetail; onClose: () => void }) { const statusLabel = (result: Result) => result === "current" ? "Current" : result === "past" ? "Past only" : result === "missing" ? "Missing" : "Not applicable"; return <article className="panel"><button className="back" onClick={onClose}>← Close audit review</button><h2>{audit.locationName} · {audit.binderName}</h2><p>{formatAuditDate(audit.auditDate)} · audited by {audit.auditorName}</p><div className="audit-list">{audit.responses.map((answer) => <div key={answer.sectionId}><strong>{sections.find((section) => section.id === answer.sectionId)?.title ?? answer.sectionId}</strong><span>{answer.results.map(statusLabel).join(" + ")}{answer.comment ? ` · ${answer.comment}` : ""}</span></div>)}</div>{audit.overallComment && <div className="overall-comment"><strong>Overall audit comments</strong><p>{audit.overallComment}</p></div>}</article>; }
+function AuditScoreSummary({ scores, readOnly = false }: { scores: Array<number | null | undefined>; readOnly?: boolean }) {
+  const { percentage, scoredCount } = summarizeAuditScores(scores);
+  return <div className="audit-score-summary" role="status" aria-live="polite" aria-atomic="true">
+    <div><strong>Overall audit score</strong><span>{scoredCount ? `Based on ${scoredCount} of ${scores.length} scored items. Blank scores are excluded.` : readOnly ? "No scores were recorded for this audit." : "Enter a score to calculate the percentage. Blank scores are excluded."}</span></div>
+    <output aria-label="Overall audit percentage">{percentage === null ? "Not scored" : `${percentage}%`}</output>
+  </div>;
+}
+
+function AuditReviewContents({ audit, onClose }: { audit: AuditDetail; onClose: () => void }) {
+  const statusLabel = (result: Result) => result === "current" ? "Current" : result === "past" ? "Past only" : result === "missing" ? "Missing" : "Not applicable";
+  return <article className="panel"><button className="back" onClick={onClose}>← Close audit review</button>
+    <h2>{audit.locationName} · {audit.binderName}</h2><p>{formatAuditDate(audit.auditDate)} · audited by {audit.auditorName}</p>
+    <div className="audit-list">{audit.responses.map((answer) => <div key={answer.sectionId}>
+      <div className="section-score-heading"><strong>{sections.find((section) => section.id === answer.sectionId)?.title ?? answer.sectionId}</strong>{!sections.find((section) => section.id === answer.sectionId)?.commentOnly && <strong className="saved-section-score">{answer.score == null ? "Not scored" : `Score: ${answer.score.toFixed(1)} / 1`}</strong>}</div>
+      <span>{sections.find((section) => section.id === answer.sectionId)?.commentOnly ? answer.comment || "No comment provided." : <>{answer.results.map(statusLabel).join(" + ")}{answer.comment ? ` · ${answer.comment}` : ""}</>}</span>
+    </div>)}</div>
+    <AuditScoreSummary scores={audit.responses.filter((answer) => !sections.find((section) => section.id === answer.sectionId)?.commentOnly).map((answer) => answer.score)} readOnly />
+    {audit.overallComment && <div className="overall-comment"><strong>Overall audit comments</strong><p>{audit.overallComment}</p></div>}
+  </article>;
+}
 
 type ArchivedAudit = { id: string; auditDate: string; reviewedAt: string; locationName: string; binderName: string; auditorName: string };
 function AuditArchive({ token, onReview }: { token: string; onReview: (id: string) => Promise<void> }) {
@@ -272,6 +292,43 @@ function AuditForm({ token, auditor, selection, onBack, onSubmitted }: { token: 
   const [responses, setResponses] = useState<Record<string, AuditResponse>>(blankResponses); const [overallComment, setOverallComment] = useState(""); const [error, setError] = useState(""); const [saving, setSaving] = useState(false); const auditDate = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" }).format(new Date());
   const update = (id: string, patch: Partial<AuditResponse>) => setResponses((current) => ({ ...current, [id]: { ...current[id], ...patch } }));
   const toggleResult = (id: string, result: Result) => setResponses((current) => { const answer = current[id]; const results = answer.results.includes(result) ? answer.results.filter((item) => item !== result) : [...answer.results, result]; return { ...current, [id]: { ...answer, results } }; });
-  const submit = async () => { setSaving(true); setError(""); try { await request("/audits", token, { method: "POST", body: JSON.stringify({ binderId: selection.binder.id, overallComment, responses: sections.map((section) => ({ sectionId: section.id, ...responses[section.id] })) }) }); onSubmitted(); } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to submit audit."); } finally { setSaving(false); } };
-  return <main className="app-shell"><header><div className="brand">HANDSHAKE <span>WEEKLY AUDITS</span></div><div className="account">{auditor.displayName}</div></header><div className="page"><button className="back" onClick={onBack}>← Back to locations</button><div className="heading"><div><div className="breadcrumb">{selection.location.locationName} / {selection.binder.binderName}</div><h1>Checklist evidence</h1><p>Assigned auditor: {selection.location.ownerName}. Select any status options that apply; all selections and comments are optional.</p></div><div className="audit-date"><span>Audit date</span><strong>{auditDate}</strong></div></div>{error && <p className="error">{error}</p>}<section className="audit-card">{sections.map((section) => { const answer = responses[section.id]; return <article className="section" key={section.id}><div className="section-copy"><h2>{section.title}</h2>{section.detail && <p>{section.detail}</p>}</div><div className="choices" role="group" aria-label={`${section.title} status`}><span className="choice-instruction">Select any that apply</span>{(["current", "past", "missing", "not_applicable"] as Result[]).map((result) => { const checked = answer.results.includes(result); return <label key={result} className={checked ? `choice ${result}` : "choice"}><input type="checkbox" checked={checked} onChange={() => toggleResult(section.id, result)} /><span>{result === "current" ? "Current" : result === "past" ? "Past only" : result === "missing" ? "Missing" : "Not applicable"}</span></label>; })}</div><label className="comment"><span>Section comment (optional)</span><textarea value={answer.comment} onChange={(event) => update(section.id, { comment: event.target.value })} placeholder="Add a note for this section." /></label></article>; })}<label className="overall-comment"><span>Overall audit comments (optional)</span><textarea value={overallComment} onChange={(event) => setOverallComment(event.target.value)} placeholder="Add any general observations, follow-up, or context for this audit." /></label></section><footer><div>All checklist selections and comments are optional.</div><button disabled={saving} onClick={submit}>{saving ? "Submitting…" : "Submit audit"}</button></footer></div></main>;
+  const scores = sections.filter((section) => !section.commentOnly).map((section) => responses[section.id].score === "" ? null : Number(responses[section.id].score));
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true); setError("");
+    try {
+      await request("/audits", token, { method: "POST", body: JSON.stringify({ binderId: selection.binder.id, overallComment, responses: sections.map((section) => ({ sectionId: section.id, ...responses[section.id], results: section.commentOnly ? [] : responses[section.id].results, score: section.commentOnly || responses[section.id].score === "" ? null : Number(responses[section.id].score) })) }) });
+      onSubmitted();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to submit audit."); }
+    finally { setSaving(false); }
+  };
+  return <main className="app-shell">
+    <header><div className="brand">HANDSHAKE <span>WEEKLY AUDITS</span></div><div className="account">{auditor.displayName}</div></header>
+    <div className="page"><button className="back" onClick={onBack}>← Back to locations</button>
+      <div className="heading"><div><div className="breadcrumb">{selection.location.locationName} / {selection.binder.binderName}</div><h1>Checklist evidence</h1><p>Assigned auditor: {selection.location.ownerName}. Select any status options that apply; all selections, scores, and comments are optional.</p></div><div className="audit-date"><span>Audit date</span><strong>{auditDate}</strong></div></div>
+      {error && <p className="error">{error}</p>}
+      <form id="audit-checklist" className="audit-card" onSubmit={submit}>
+        {sections.map((section) => {
+          const answer = responses[section.id];
+          return <article className="section" key={section.id}>
+            <div className="section-score-heading"><div className="section-copy"><h2>{section.title}</h2>{section.detail && <p>{section.detail}</p>}</div>
+              {/* Checklist Test Item(s) is comment-only; retain scoring for the other sections. */}
+              {!section.commentOnly && <label className="section-score" htmlFor={`score-${section.id}`}><span>Score (0–1)</span><input id={`score-${section.id}`} aria-label={`${section.title} score`} type="number" min="0" max="1" step="0.1" inputMode="decimal" placeholder="—" value={answer.score} onChange={(event) => update(section.id, { score: event.target.value })} /></label>}
+            </div>
+            {/* Status controls are hidden for the comment-only test item section. */}
+            {!section.commentOnly && <div className="choices" role="group" aria-label={`${section.title} status`}><span className="choice-instruction">Select any that apply</span>{(["current", "past", "missing", "not_applicable"] as Result[]).map((result) => {
+              const checked = answer.results.includes(result);
+              return <label key={result} className={checked ? `choice ${result}` : "choice"}><input type="checkbox" checked={checked} onChange={() => toggleResult(section.id, result)} /><span>{result === "current" ? "Current" : result === "past" ? "Past only" : result === "missing" ? "Missing" : "Not applicable"}</span></label>;
+            })}</div>}
+            <label className="comment"><span>Section comment (optional)</span><textarea value={answer.comment} onChange={(event) => update(section.id, { comment: event.target.value })} placeholder="Add a note for this section." /></label>
+          </article>;
+        })}
+        <div className="audit-overall"><AuditScoreSummary scores={scores} />
+          <label className="overall-comment"><span>Overall audit comments (optional)</span><textarea value={overallComment} onChange={(event) => setOverallComment(event.target.value)} placeholder="Add any general observations, follow-up, or context for this audit." /></label>
+        </div>
+      </form>
+      <footer><div>All checklist selections, scores, and comments are optional.</div><button form="audit-checklist" type="submit" disabled={saving}>{saving ? "Submitting…" : "Submit audit"}</button></footer>
+    </div>
+  </main>;
 }

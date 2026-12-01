@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { Pool, type PoolClient } from "pg";
+import { isValidAuditScore } from "./audit-score.js";
 
 type AuditResult = "current" | "past" | "missing" | "not_applicable";
 type User = { id: string; displayName: string; email: string; isGodAdmin: boolean; isLocationManager: boolean; canAudit: boolean; mustChangePassword: boolean };
@@ -462,14 +463,15 @@ app.get("/audits/:auditId", requireAuth, async (request, response) => {
   if (!audit) return response.status(404).json({ error: "Audit not found." });
   const viewer = authed(request).auditor;
   if (!viewer.isGodAdmin && audit.performed_by_id !== viewer.id) return response.status(403).json({ error: "You are not allowed to review this audit." });
-  const responses = await pool.query("SELECT section_id, result, selected_results, comment FROM audit_responses WHERE audit_id = $1 ORDER BY CASE section_id WHEN 'safety' THEN 1 WHEN 'opening' THEN 2 WHEN 'mid' THEN 3 WHEN 'closing' THEN 4 WHEN 'cooler' THEN 5 WHEN 'two-hour' THEN 6 WHEN 'protein' THEN 7 WHEN 'test' THEN 8 END", [audit.id]);
-  response.json({ id: audit.id, auditDate: audit.audit_date, areaName: audit.area_name, locationName: audit.location_name, binderName: audit.binder_name, auditorName: audit.auditor_name, overallComment: audit.overall_comment, reviewedAt: audit.reviewed_at, responses: responses.rows.map((row) => ({ sectionId: row.section_id, results: row.selected_results ?? [row.result], comment: row.comment })) });
+  const responses = await pool.query("SELECT section_id, result, selected_results, comment, score FROM audit_responses WHERE audit_id = $1 ORDER BY CASE section_id WHEN 'safety' THEN 1 WHEN 'opening' THEN 2 WHEN 'mid' THEN 3 WHEN 'closing' THEN 4 WHEN 'cooler' THEN 5 WHEN 'two-hour' THEN 6 WHEN 'protein' THEN 7 WHEN 'test' THEN 8 END", [audit.id]);
+  response.json({ id: audit.id, auditDate: audit.audit_date, areaName: audit.area_name, locationName: audit.location_name, binderName: audit.binder_name, auditorName: audit.auditor_name, overallComment: audit.overall_comment, reviewedAt: audit.reviewed_at, responses: responses.rows.map((row) => ({ sectionId: row.section_id, results: row.selected_results ?? [row.result], comment: row.comment, score: row.score == null ? null : Number(row.score) })) });
 });
 
 app.post("/audits", requireAuth, async (request, response) => {
   if (!authed(request).auditor.canAudit) return response.status(403).json({ error: "Only active auditors can submit an audit." });
-  const { binderId, responses, overallComment } = request.body as { binderId?: string; responses?: Array<{ sectionId: string; results: AuditResult[]; comment: string }>; overallComment?: string };
-  if (!binderId || !responses || responses.length !== sectionIds.length) return response.status(400).json({ error: "Every audit section is required." });
+  const { binderId, responses, overallComment } = request.body as { binderId?: string; responses?: Array<{ sectionId: string; results: AuditResult[]; comment: string; score?: number | null }>; overallComment?: string };
+  if (!binderId || !Array.isArray(responses) || responses.length !== sectionIds.length || responses.some((item) => !item || typeof item !== "object")) return response.status(400).json({ error: "Every audit section is required." });
+  if (responses.some((item) => !isValidAuditScore(item.score))) return response.status(400).json({ error: "Each score must be between 0 and 1 in steps of 0.1, or left blank." });
   const bySection = new Map(responses.map((item) => [item.sectionId, item]));
   const allowedResults: AuditResult[] = ["current", "past", "missing", "not_applicable"];
   if (sectionIds.some((section) => !bySection.has(section)) || responses.some((item) =>
@@ -491,7 +493,7 @@ app.post("/audits", requireAuth, async (request, response) => {
       const created = await client.query("INSERT INTO audits (binder_id, auditor_id, audit_date, status, submitted_at, overall_comment) VALUES ($1, $2, current_date, 'submitted', now(), $3) RETURNING id, audit_date", [binderId, authed(request).auditor.id, overallComment?.trim() || null]);
        for (const item of responses) {
          const summaryResult = item.results.includes("not_applicable") ? "not_applicable" : item.results.includes("missing") ? "missing" : "current";
-         await client.query("INSERT INTO audit_responses (audit_id, section_id, result, selected_results, comment) VALUES ($1, $2, $3, $4, $5)", [created.rows[0].id, item.sectionId, summaryResult, item.results, item.comment.trim()]);
+         await client.query("INSERT INTO audit_responses (audit_id, section_id, result, selected_results, comment, score) VALUES ($1, $2, $3, $4, $5, $6)", [created.rows[0].id, item.sectionId, summaryResult, item.results, item.comment.trim(), item.score ?? null]);
        }
       return created.rows[0];
     });

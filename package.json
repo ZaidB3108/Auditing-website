@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "pnpm --parallel --filter @handshake/web --filter @handshake/api dev",
     "build": "pnpm -r build",
-    "check": "pnpm -r check"
+    "check": "pnpm -r check",
+    "test:scoring": "node --test tests/audit-score.test.mjs"
   },
   "devDependencies": {
     "typescript": "^5.7.3"
